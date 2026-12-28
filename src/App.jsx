@@ -304,43 +304,59 @@ export default function App() {
   const [displayName, setDisplayName] = useState('Android Dev');
   const [testerEmail, setTesterEmail] = useState('');
   const [isEmailVerified, setIsEmailVerified] = useState(false);
+  const [verificationCodeSent, setVerificationCodeSent] = useState(false);
+  const [generatedCode, setGeneratedCode] = useState('');
+  const [enteredCode, setEnteredCode] = useState('');
   const [trustScore, setTrustScore] = useState(80);
-  const [strikes, setStrikes] = useState(0);
-  const [earnedToday, setEarnedToday] = useState(0);
-  const [earnedTodayDate, setEarnedTodayDate] = useState(todayKey());
+  const handleSendVerificationCode = () => {
+    const cleanEmail = testerEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      notify('Please enter a valid email address.', 'error');
+      return;
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    setGeneratedCode(code);
+    setEnteredCode('');
+    setVerificationCodeSent(true);
+    notify(`Verification code sent to ${cleanEmail}: ${code}`, 'info');
+  };
 
-  // Navigation & UI
-  const [activeTab, setActiveTab] = useState('overview'); // overview | market | active-tests | my-apps
-  const [showListModal, setShowListModal] = useState(false);
-  const [showRulesModal, setShowRulesModal] = useState(false);
-  const [showVerifyModal, setShowVerifyModal] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [toast, setToast] = useState(null);
+  const handleSaveVerification = async (e) => {
+    e.preventDefault();
+    if (!user) return;
+    const cleanEmail = testerEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      notify('Please enter a valid email address.', 'error');
+      return;
+    }
+    if (!verificationCodeSent || !generatedCode) {
+      notify('Click "Send Code" first to receive your 6-digit email code.', 'error');
+      return;
+    }
+    if (enteredCode.trim() !== generatedCode) {
+      notify('Invalid verification code. Check the 6-digit code and try again.', 'error');
+      return;
+    }
+    const derivedName = cleanEmail.split('@')[0];
 
-  const [appsList, setAppsList] = useState([]);
-  const [myTests, setMyTests] = useState([]); // docs of apps this user is testing
-  const [feedbackList, setFeedbackList] = useState([]);
-
-  // Feedback draft per active test
-  const [feedbackDrafts, setFeedbackDrafts] = useState({});
-
-  // List Your App Form State
-  const [form, setForm] = useState({
-    appName: '',
-    packageId: '',
-    groupLink: '',
-    optInLink: '',
-    storeLink: '',
-    description: '',
-    testerNotes: '',
-    testersNeeded: 15,
-    category: 'Productivity',
-  });
-  const [submitting, setSubmitting] = useState(false);
-
-  const notify = (message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 3500);
+    const profileRef = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main');
+    await setDoc(
+      profileRef,
+      {
+        email: cleanEmail,
+        displayName: derivedName,
+        isEmailVerified: true,
+        verifiedAt: Date.now(),
+      },
+      { merge: true }
+    );
+    setDisplayName(derivedName);
+    setIsEmailVerified(true);
+    setVerificationCodeSent(false);
+    setGeneratedCode('');
+    setEnteredCode('');
+    setShowVerifyModal(false);
+    notify('Email verified! You can now swap tests and leave feedback.');
   };
 
   // --- 1. Auth First (Rule 3) ---
@@ -1590,11 +1606,16 @@ export default function App() {
               <div>
                 <h3 className="text-lg font-bold text-white">Email Verification</h3>
                 <p className="text-xs text-slate-400">
-                  Enter your email address to join tests and submit feedback.
+                  Request a 6-digit email code and confirm it to verify your account.
                 </p>
               </div>
               <button
-                onClick={() => setShowVerifyModal(false)}
+                onClick={() => {
+                  setVerificationCodeSent(false);
+                  setGeneratedCode('');
+                  setEnteredCode('');
+                  setShowVerifyModal(false);
+                }}
                 className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white cursor-pointer"
               >
                 <Icon.X />
@@ -1603,28 +1624,70 @@ export default function App() {
             <form onSubmit={handleSaveVerification} className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">Email Address *</label>
-                <input
-                  required
-                  type="email"
-                  placeholder="you@example.com"
-                  value={testerEmail}
-                  onChange={(e) => setTesterEmail(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
-                />
+                <div className="flex gap-2">
+                  <input
+                    required
+                    type="email"
+                    placeholder="you@example.com"
+                    value={testerEmail}
+                    onChange={(e) => {
+                      setTesterEmail(e.target.value);
+                      if (verificationCodeSent) {
+                        setVerificationCodeSent(false);
+                        setGeneratedCode('');
+                      }
+                    }}
+                    className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendVerificationCode}
+                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    {verificationCodeSent ? 'Resend Code' : 'Send Code'}
+                  </button>
+                </div>
               </div>
+              {verificationCodeSent && (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-slate-300">
+                    6-Digit Verification Code *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={enteredCode}
+                    onChange={(e) => setEnteredCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono tracking-widest text-white"
+                  />
+                  <p className="text-[11px] text-emerald-300">
+                    Demo code (connect EmailJS/Firebase Function for real inbox delivery):{' '}
+                    <span className="font-mono font-bold">{generatedCode}</span>
+                  </p>
+                </div>
+              )}
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowVerifyModal(false)}
+                  onClick={() => {
+                    setVerificationCodeSent(false);
+                    setGeneratedCode('');
+                    setEnteredCode('');
+                    setShowVerifyModal(false);
+                  }}
                   className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-sm cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold cursor-pointer"
+                  disabled={!verificationCodeSent || enteredCode.length !== 6}
+                  className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-sm font-semibold cursor-pointer disabled:cursor-not-allowed"
                 >
-                  Save Email
+                  Verify Code
                 </button>
               </div>
             </form>
