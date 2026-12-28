@@ -308,6 +308,41 @@ export default function App() {
   const [generatedCode, setGeneratedCode] = useState('');
   const [enteredCode, setEnteredCode] = useState('');
   const [trustScore, setTrustScore] = useState(80);
+  const [strikes, setStrikes] = useState(0);
+  const [earnedToday, setEarnedToday] = useState(0);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [appsList, setAppsList] = useState(SEED_APPS);
+  const [myTests, setMyTests] = useState([]);
+  const [feedbackList, setFeedbackList] = useState([]);
+  const [feedbackDrafts, setFeedbackDrafts] = useState({});
+  const [searchQuery, setSearchQuery] = useState('');
+  const [toast, setToast] = useState(null);
+  const [showListModal, setShowListModal] = useState(false);
+  const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [showRulesModal, setShowRulesModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [form, setForm] = useState({
+    appName: '',
+    packageId: '',
+    groupLink: '',
+    optInLink: '',
+    storeLink: '',
+    description: '',
+    testerNotes: '',
+    testersNeeded: 15,
+    category: 'Productivity',
+  });
+
+  const notify = (message, type = 'success') => {
+    setToast({ message, type });
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
   const handleSendVerificationCode = () => {
     const cleanEmail = testerEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
@@ -419,6 +454,11 @@ export default function App() {
           setIsEmailVerified(Boolean(data.isEmailVerified || data.email));
           if (typeof data.trustScore === 'number') setTrustScore(data.trustScore);
           if (typeof data.strikes === 'number') setStrikes(data.strikes);
+          if (data.earnedTodayDate === todayKey() && typeof data.earnedToday === 'number') {
+            setEarnedToday(data.earnedToday);
+          } else {
+            setEarnedToday(0);
+          }
         }
       },
       (err) => console.error('Profile listener error:', err)
@@ -838,33 +878,6 @@ export default function App() {
       console.error('Feedback error:', err);
       notify('Could not submit feedback.', 'error');
     }
-  };
-
-  const handleSaveVerification = async (e) => {
-    e.preventDefault();
-    if (!user) return;
-    const cleanEmail = testerEmail.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      notify('Please enter a valid email address.', 'error');
-      return;
-    }
-    const derivedName = cleanEmail.split('@')[0];
-
-    const profileRef = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main');
-    await setDoc(
-      profileRef,
-      {
-        email: cleanEmail,
-        displayName: derivedName,
-        isEmailVerified: true,
-        verifiedAt: Date.now(),
-      },
-      { merge: true }
-    );
-    setDisplayName(derivedName);
-    setIsEmailVerified(true);
-    setShowVerifyModal(false);
-    notify('Email saved! You can now swap tests and leave feedback.');
   };
 
   const handleSignOut = async () => {
