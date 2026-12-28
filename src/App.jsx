@@ -302,10 +302,8 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [credits, setCredits] = useState(30);
   const [displayName, setDisplayName] = useState('Android Dev');
-  const [fullName, setFullName] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState('');
-  const [proofLink, setProofLink] = useState('');
-  const [isVerifiedTester, setIsVerifiedTester] = useState(false);
+  const [testerEmail, setTesterEmail] = useState('');
+  const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [trustScore, setTrustScore] = useState(80);
   const [strikes, setStrikes] = useState(0);
   const [earnedToday, setEarnedToday] = useState(0);
@@ -362,6 +360,8 @@ export default function App() {
         setUser(currentUser);
         if (currentUser?.email) {
           setDisplayName(currentUser.email.split('@')[0]);
+          setTesterEmail(currentUser.email);
+          setIsEmailVerified(true);
         }
         setAuthReady(true);
       });
@@ -397,10 +397,10 @@ export default function App() {
           const data = snap.data();
           setCredits(typeof data.credits === 'number' ? data.credits : 30);
           if (data.displayName) setDisplayName(data.displayName);
-          if (typeof data.fullName === 'string') setFullName(data.fullName);
-          if (typeof data.avatarUrl === 'string') setAvatarUrl(data.avatarUrl);
-          if (typeof data.proofLink === 'string') setProofLink(data.proofLink);
-          setIsVerifiedTester(Boolean(data.isVerifiedTester));
+          if (typeof data.email === 'string' && data.email.trim()) {
+            setTesterEmail(data.email.trim());
+          }
+          setIsEmailVerified(Boolean(data.isEmailVerified || data.email));
           if (typeof data.trustScore === 'number') setTrustScore(data.trustScore);
           if (typeof data.strikes === 'number') setStrikes(data.strikes);
         }
@@ -624,9 +624,9 @@ export default function App() {
 
   const handleStartTest = async (appItem) => {
     if (!user) return;
-    if (!isVerifiedTester || !fullName.trim() || !avatarUrl.trim()) {
+    if (!isEmailVerified || !testerEmail.trim()) {
       setShowVerifyModal(true);
-      notify('Complete your Verified Tester profile (name, face photo, proof link) first.', 'error');
+      notify('Enter and save your email address first to join tests.', 'error');
       return;
     }
     if (appItem.ownerId === user.uid) {
@@ -759,10 +759,9 @@ export default function App() {
           appName: testItem.appName,
           packageId: testItem.packageId,
           testerId: user.uid,
-          testerName: fullName.trim() || displayName,
-          testerAvatar: avatarUrl.trim(),
-          testerProofLink: proofLink.trim(),
-          testerVerified: isVerifiedTester,
+          testerName: displayName,
+          testerEmail: testerEmail.trim(),
+          testerVerified: isEmailVerified,
           note,
           dayNumber: nextDay,
           createdAt: now,
@@ -810,10 +809,9 @@ export default function App() {
         appName: testItem.appName,
         packageId: testItem.packageId,
         testerId: user.uid,
-        testerName: fullName.trim() || displayName,
-        testerAvatar: avatarUrl.trim(),
-        testerProofLink: proofLink.trim(),
-        testerVerified: isVerifiedTester,
+        testerName: displayName,
+        testerEmail: testerEmail.trim(),
+        testerVerified: isEmailVerified,
         note,
         dayNumber: testItem.checkInCount || 1,
         createdAt: Date.now(),
@@ -829,37 +827,28 @@ export default function App() {
   const handleSaveVerification = async (e) => {
     e.preventDefault();
     if (!user) return;
-    const cleanName = fullName.trim();
-    const cleanAvatar = avatarUrl.trim();
-    const cleanProof = proofLink.trim();
-    if (cleanName.length < 3) {
-      notify('Please enter your real full name (at least 3 characters).', 'error');
+    const cleanEmail = testerEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      notify('Please enter a valid email address.', 'error');
       return;
     }
-    if (!/^https?:\/\//i.test(cleanAvatar)) {
-      notify('Please provide a valid https:// face photo/avatar URL.', 'error');
-      return;
-    }
-    if (!/^https?:\/\//i.test(cleanProof)) {
-      notify('Please provide a GitHub, LinkedIn, or Play developer profile link.', 'error');
-      return;
-    }
+    const derivedName = cleanEmail.split('@')[0];
 
     const profileRef = doc(db, 'artifacts', appId, 'users', user.uid, 'profile', 'main');
     await setDoc(
       profileRef,
       {
-        fullName: cleanName,
-        displayName: cleanName,
-        avatarUrl: cleanAvatar,
-        proofLink: cleanProof,
-        isVerifiedTester: true,
+        email: cleanEmail,
+        displayName: derivedName,
+        isEmailVerified: true,
         verifiedAt: Date.now(),
       },
       { merge: true }
     );
+    setDisplayName(derivedName);
+    setIsEmailVerified(true);
     setShowVerifyModal(false);
-    notify('Verified Tester identity saved! You can now swap tests and leave feedback.');
+    notify('Email saved! You can now swap tests and leave feedback.');
   };
 
   const handleSignOut = async () => {
@@ -950,23 +939,12 @@ export default function App() {
             <button
               onClick={() => setShowVerifyModal(true)}
               className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                isVerifiedTester
+                isEmailVerified
                   ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                   : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border-amber-500/40'
               }`}
             >
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt={fullName || displayName}
-                  className="w-5 h-5 rounded-full object-cover border border-emerald-400/50"
-                />
-              ) : (
-                <span className="w-5 h-5 rounded-full bg-slate-800 text-[10px] flex items-center justify-center">
-                  ?
-                </span>
-              )}
-              <span>{isVerifiedTester ? fullName || displayName : 'Verify Face & Name'}</span>
+              <span>{isEmailVerified ? testerEmail || displayName : 'Verify Email'}</span>
             </button>
             <button
               onClick={() => setShowRulesModal(true)}
@@ -1576,37 +1554,17 @@ export default function App() {
                                 >
                                   <div className="flex items-center justify-between text-slate-400 mb-1.5 gap-2">
                                     <span className="flex items-center gap-2 font-semibold text-emerald-300">
-                                      {fb.testerAvatar ? (
-                                        <img
-                                          src={fb.testerAvatar}
-                                          alt={fb.testerName || 'Tester'}
-                                          className="w-6 h-6 rounded-full object-cover border border-emerald-500/40"
-                                        />
-                                      ) : (
-                                        <span className="w-6 h-6 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-[10px]">
-                                          {(fb.testerName || 'T').slice(0, 1).toUpperCase()}
-                                        </span>
-                                      )}
-                                      <span>{fb.testerName || 'Tester'}</span>
+                                      <span className="w-6 h-6 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-[10px]">
+                                        {(fb.testerEmail || fb.testerName || 'T').slice(0, 1).toUpperCase()}
+                                      </span>
+                                      <span>{fb.testerEmail || fb.testerName || 'Tester'}</span>
                                       {fb.testerVerified && (
                                         <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px]">
-                                          Verified
+                                          Email Verified
                                         </span>
                                       )}
                                     </span>
-                                    <span className="flex items-center gap-2">
-                                      {fb.testerProofLink && (
-                                        <a
-                                          href={fb.testerProofLink}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="text-sky-400 hover:underline"
-                                        >
-                                          Proof
-                                        </a>
-                                      )}
-                                      <span>Day {fb.dayNumber || 1}</span>
-                                    </span>
+                                    <span>Day {fb.dayNumber || 1}</span>
                                   </div>
                                   <p className="text-slate-200">{fb.note}</p>
                                 </div>
@@ -1624,15 +1582,15 @@ export default function App() {
         </main>
       </div>
 
-      {/* --- MODAL: VERIFIED TESTER IDENTITY --- */}
+      {/* --- MODAL: EMAIL VERIFICATION --- */}
       {showVerifyModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold text-white">Verified Tester Profile</h3>
+                <h3 className="text-lg font-bold text-white">Email Verification</h3>
                 <p className="text-xs text-slate-400">
-                  Required before joining tests or submitting feedback so developers see real people.
+                  Enter your email address to join tests and submit feedback.
                 </p>
               </div>
               <button
@@ -1644,39 +1602,13 @@ export default function App() {
             </div>
             <form onSubmit={handleSaveVerification} className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Full Name *</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">Email Address *</label>
                 <input
                   required
-                  type="text"
-                  placeholder="e.g. Juan Dela Cruz"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Face Photo / Avatar URL (https://) *
-                </label>
-                <input
-                  required
-                  type="url"
-                  placeholder="https://..."
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Developer Proof Link (GitHub / LinkedIn / Play) *
-                </label>
-                <input
-                  required
-                  type="url"
-                  placeholder="https://github.com/your-handle"
-                  value={proofLink}
-                  onChange={(e) => setProofLink(e.target.value)}
+                  type="email"
+                  placeholder="you@example.com"
+                  value={testerEmail}
+                  onChange={(e) => setTesterEmail(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white"
                 />
               </div>
@@ -1692,7 +1624,7 @@ export default function App() {
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold cursor-pointer"
                 >
-                  Save Verified Profile
+                  Save Email
                 </button>
               </div>
             </form>
